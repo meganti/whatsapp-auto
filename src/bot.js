@@ -103,6 +103,21 @@ function resolveAudioExtension(mimeType) {
   return 'ogg'; // formato mais comum nos áudios do WhatsApp, usado como último recurso
 }
 
+// Lê a assinatura (magic bytes) do arquivo baixado pra diagnosticar se o
+// problema é a extensão escolhida não bater com o mimetype, ou o download
+// ter vindo truncado/corrompido (buffer pequeno demais ou sem assinatura
+// reconhecível apesar do mimetype indicar um formato válido).
+function sniffAudioSignature(buffer) {
+  if (!buffer || buffer.length < 12) return `arquivo muito pequeno (${buffer?.length ?? 0} bytes)`;
+  const hex = buffer.subarray(0, 4).toString('hex');
+  if (hex === '4f676753') return 'OggS (ogg)';
+  if (hex.startsWith('4944') || hex.startsWith('fff') ) return 'mp3 (ID3/frame sync)';
+  if (buffer.subarray(4, 8).toString('ascii') === 'ftyp') return 'ftyp (mp4/m4a)';
+  if (hex === '52494646') return 'RIFF (wav)';
+  if (hex === '664c6143') return 'fLaC (flac)';
+  return `desconhecida, primeiros bytes: ${buffer.subarray(0, 12).toString('hex')}`;
+}
+
 async function transcribeAudioBuffer(buffer, mimeType, model, languageHint) {
   const ext = resolveAudioExtension(mimeType);
   const tmpFile = path.join(os.tmpdir(), `wa-audio-${crypto.randomUUID()}.${ext}`);
@@ -243,7 +258,9 @@ async function handleMessage(sock, msg, id) {
 
   if (current.onlyTranscribeOwnAudios && !msg.key.fromMe) return;
 
-  console.log(`[${record.label}] Áudio recebido em ${chatId}. Transcrevendo...`);
+  console.log(
+    `[${record.label}] Áudio recebido em ${chatId} (mimetype=${audioMessage.mimetype}, ${audioMessage.seconds}s). Baixando...`
+  );
 
   // O contato pode ser de outro país (número fora do Brasil) — nesse caso,
   // além da transcrição no idioma original, mandamos também uma tradução:
@@ -254,6 +271,9 @@ async function handleMessage(sock, msg, id) {
     !msg.key.fromMe && isForeignContact ? contact.language.code : current.transcriptionLanguage || undefined;
 
   const buffer = await downloadMediaMessage(msg, 'buffer', {});
+  console.log(
+    `[${record.label}] Download concluído: ${buffer.length} bytes (assinatura: ${sniffAudioSignature(buffer)}). Transcrevendo...`
+  );
   const transcription = await transcribeAudioBuffer(
     buffer,
     audioMessage.mimetype,
