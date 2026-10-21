@@ -93,9 +93,11 @@ function renderEventList(container, events) {
       const translationHtml = translation
         ? `<div class="event-translation">🌐 ${escapeHtml(ev.meta.targetLanguage || 'Tradução')}: ${escapeHtml(translation)}</div>`
         : '';
+      const summary = ev.meta?.summary;
+      const summaryHtml = summary ? `<div class="event-summary">📋 ${escapeHtml(summary)}</div>` : '';
       return `<div class="event-item">
         <span class="event-badge ${ev.type}">${badge}</span>
-        <div class="event-text">${text}${translationHtml}<div class="event-time">${formatTime(ev.timestamp)}</div></div>
+        <div class="event-text">${summaryHtml}${text}${translationHtml}<div class="event-time">${formatTime(ev.timestamp)}</div></div>
       </div>`;
     })
     .join('');

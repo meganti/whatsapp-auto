@@ -30,7 +30,7 @@ async function translateText(openai, text, targetLanguage, connectionId) {
   });
 
   if (response.usage) {
-    usage.recordTranslation(connectionId, {
+    usage.recordChatCompletion(connectionId, {
       inputTokens: response.usage.prompt_tokens,
       outputTokens: response.usage.completion_tokens,
     });

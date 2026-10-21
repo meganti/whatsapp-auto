@@ -14,6 +14,11 @@ const settings = require('./settings');
 const usage = require('./usage');
 const { resolveContactLanguage, extractPhoneNumberJid } = require('./country-language');
 const { translateText } = require('./translate');
+const { summarizeText } = require('./summarize');
+
+// Áudios mais longos que isso ganham um resumo em tópicos antes da
+// transcrição completa.
+const SUMMARY_MIN_SECONDS = 60;
 
 if (!process.env.OPENAI_API_KEY) {
   console.error('Erro: defina OPENAI_API_KEY no arquivo .env antes de iniciar o bot.');
@@ -360,9 +365,23 @@ async function handleMessage(sock, msg, id) {
     }
   }
 
+  let summary = null;
+  if (audioMessage.seconds > SUMMARY_MIN_SECONDS) {
+    try {
+      summary = await summarizeText(openai, transcription, id);
+    } catch (err) {
+      console.error(`[${record.label}] Erro ao resumir transcrição:`, err);
+      state.pushEvent('error', `Erro ao resumir transcrição: ${err.message}`);
+    }
+  }
+
   state.setUsageSummary(usage.getSummary(id));
 
-  let text = `🎤 *Transcrição:*\n${transcription}`;
+  let text = '';
+  if (summary) {
+    text += `📋 *Resumo:*\n${summary}\n\n`;
+  }
+  text += `🎤 *Transcrição:*\n${transcription}`;
   if (translation) {
     text += `\n\n🌐 *Tradução (${targetLanguage.name}):*\n${translation}`;
   }
@@ -375,6 +394,7 @@ async function handleMessage(sock, msg, id) {
     costUsd,
     translation,
     targetLanguage: targetLanguage?.name,
+    summary,
   });
 }
 

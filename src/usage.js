@@ -12,9 +12,10 @@ const PRICE_PER_MINUTE_USD = {
   'gpt-4o-mini-transcribe': 0.003,
 };
 
-// Tarifa por token do gpt-4o-mini (usado para traduzir a transcrição quando
-// o contato é de outro país), em USD por 1M de tokens.
-const TRANSLATION_PRICE_PER_1M_TOKENS = { input: 0.15, output: 0.6 };
+// Tarifa por token do gpt-4o-mini — usado tanto para traduzir a transcrição
+// (contato de outro país) quanto para resumir áudios longos — em USD por 1M
+// de tokens.
+const GPT4O_MINI_PRICE_PER_1M_TOKENS = { input: 0.15, output: 0.6 };
 
 const DAY_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -77,13 +78,13 @@ function recordTranscription(id, { model, durationSeconds }) {
   return costUsd;
 }
 
-// Custo da chamada de chat completion (gpt-4o-mini) usada para traduzir a
-// transcrição — somado ao mesmo total diário, mas sem contar como uma
+// Custo de uma chamada de chat completion (gpt-4o-mini) — tradução ou
+// resumo — somado ao mesmo total diário, mas sem contar como uma
 // "transcrição" (não incrementa seconds/count).
-function recordTranslation(id, { inputTokens = 0, outputTokens = 0 }) {
+function recordChatCompletion(id, { inputTokens = 0, outputTokens = 0 }) {
   const costUsd =
-    (inputTokens / 1_000_000) * TRANSLATION_PRICE_PER_1M_TOKENS.input +
-    (outputTokens / 1_000_000) * TRANSLATION_PRICE_PER_1M_TOKENS.output;
+    (inputTokens / 1_000_000) * GPT4O_MINI_PRICE_PER_1M_TOKENS.input +
+    (outputTokens / 1_000_000) * GPT4O_MINI_PRICE_PER_1M_TOKENS.output;
   addToToday(id, { costUsd });
   return costUsd;
 }
@@ -135,7 +136,7 @@ function getAggregateSummary() {
 
 module.exports = {
   recordTranscription,
-  recordTranslation,
+  recordChatCompletion,
   getSummary,
   getAggregateSummary,
   migrateLegacyToId,
