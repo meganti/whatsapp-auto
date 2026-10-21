@@ -2,6 +2,7 @@ const path = require('path');
 const os = require('os');
 const fs = require('fs');
 const crypto = require('crypto');
+const { spawn } = require('child_process');
 
 const qrcode = require('qrcode');
 const pino = require('pino');
@@ -103,6 +104,16 @@ function resolveAudioExtension(mimeType) {
   return 'ogg'; // formato mais comum nos áudios do WhatsApp, usado como último recurso
 }
 
+// Áudios nativos do WhatsApp (gravados na hora, PTT) sempre vêm como
+// audio/ogg;codecs=opus e a OpenAI aceita esse formato direto — não vale a
+// pena recodificar. Só áudios que não nasceram no WhatsApp (arquivos de
+// áudio enviados/encaminhados de outra fonte, em mp4/m4a/mpeg/etc.) passam
+// pelo ffmpeg antes de ir pra API.
+function isNativeOggOpus(mimeType) {
+  const subtype = mimeType?.split(';')[0]?.split('/')[1]?.toLowerCase();
+  return subtype === 'ogg' || subtype === 'opus';
+}
+
 // Lê a assinatura (magic bytes) do arquivo baixado pra diagnosticar se o
 // problema é a extensão escolhida não bater com o mimetype, ou o download
 // ter vindo truncado/corrompido (buffer pequeno demais ou sem assinatura
@@ -118,20 +129,63 @@ function sniffAudioSignature(buffer) {
   return `desconhecida, primeiros bytes: ${buffer.subarray(0, 12).toString('hex')}`;
 }
 
+// Alguns áudios encaminhados chegam num contêiner/codec que tecnicamente é
+// mp4/m4a válido (a assinatura "ftyp" bate) mas a OpenAI mesmo assim rejeita
+// com "Invalid file format" — provavelmente algum detalhe de codec ou
+// estrutura interna que o parser deles não aceita, mesmo sendo um arquivo
+// são. Recodificar com ffmpeg pra Opus/OGG antes de enviar normaliza
+// qualquer entrada (containers estranhos, moov atom no fim do arquivo,
+// codecs incomuns) pro mesmo formato que já sabemos que funciona.
+function transcodeToOgg(inputPath, outputPath) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn('ffmpeg', [
+      '-y',
+      '-i', inputPath,
+      '-vn',
+      '-ac', '1',
+      '-ar', '16000',
+      '-c:a', 'libopus',
+      '-b:a', '32k',
+      outputPath,
+    ]);
+
+    let stderr = '';
+    proc.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    proc.on('error', reject);
+    proc.on('close', (code) => {
+      if (code === 0) return resolve();
+      reject(new Error(`ffmpeg saiu com código ${code}: ${stderr.slice(-800)}`));
+    });
+  });
+}
+
 async function transcribeAudioBuffer(buffer, mimeType, model, languageHint) {
   const ext = resolveAudioExtension(mimeType);
-  const tmpFile = path.join(os.tmpdir(), `wa-audio-${crypto.randomUUID()}.${ext}`);
+  const rawFile = path.join(os.tmpdir(), `wa-audio-raw-${crypto.randomUUID()}.${ext}`);
+  await fs.promises.writeFile(rawFile, buffer);
 
-  await fs.promises.writeFile(tmpFile, buffer);
+  const needsTranscode = !isNativeOggOpus(mimeType);
+  let uploadFile = rawFile;
+  let convertedFile = null;
+
   try {
+    if (needsTranscode) {
+      convertedFile = rawFile.replace(/\.[^.]+$/, '.converted.ogg');
+      await transcodeToOgg(rawFile, convertedFile);
+      uploadFile = convertedFile;
+    }
+
     const response = await openai.audio.transcriptions.create({
-      file: fs.createReadStream(tmpFile),
+      file: fs.createReadStream(uploadFile),
       model,
       language: languageHint,
     });
     return response.text.trim();
   } finally {
-    fs.promises.unlink(tmpFile).catch(() => {});
+    fs.promises.unlink(rawFile).catch(() => {});
+    if (convertedFile) fs.promises.unlink(convertedFile).catch(() => {});
   }
 }
 

@@ -1,5 +1,10 @@
 FROM node:22-alpine
 
+# Usado pra recodificar áudios recebidos (encaminhados costumam vir em
+# containers/codecs que a OpenAI rejeita) pra um formato confiável antes da
+# transcrição — ver transcodeToOgg em src/bot.js.
+RUN apk add --no-cache ffmpeg
+
 WORKDIR /app
 
 COPY package.json package-lock.json ./
