@@ -85,8 +85,26 @@ function extractAudioMessage(message) {
   return null;
 }
 
+// Formatos aceitos pela API de transcrição da OpenAI — a extensão do
+// arquivo enviado precisa bater com um destes, senão ela rejeita com
+// "Invalid file format" mesmo que o conteúdo seja áudio válido.
+const SUPPORTED_EXTENSIONS = new Set(['flac', 'm4a', 'mp3', 'mp4', 'mpeg', 'mpga', 'oga', 'ogg', 'wav', 'webm']);
+
+// Áudios gravados na hora (PTT) sempre vêm como audio/ogg;codecs=opus, mas
+// áudios encaminhados/reenviados costumam chegar em outros formatos (mp4,
+// aac, mpeg...) — assumir sempre ".mp3" como antes fazia a OpenAI rejeitar
+// esses arquivos, já que a extensão não batia com o conteúdo real.
+function resolveAudioExtension(mimeType) {
+  const subtype = mimeType?.split(';')[0]?.split('/')[1]?.toLowerCase();
+  if (subtype && SUPPORTED_EXTENSIONS.has(subtype)) return subtype;
+  if (subtype === 'opus') return 'ogg';
+  if (subtype === 'x-m4a' || subtype === 'aac' || subtype === 'mp4a-latm') return 'm4a';
+  if (subtype === 'x-wav') return 'wav';
+  return 'ogg'; // formato mais comum nos áudios do WhatsApp, usado como último recurso
+}
+
 async function transcribeAudioBuffer(buffer, mimeType, model, languageHint) {
-  const ext = mimeType?.includes('ogg') ? 'ogg' : 'mp3';
+  const ext = resolveAudioExtension(mimeType);
   const tmpFile = path.join(os.tmpdir(), `wa-audio-${crypto.randomUUID()}.${ext}`);
 
   await fs.promises.writeFile(tmpFile, buffer);
