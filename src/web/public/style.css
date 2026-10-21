@@ -342,6 +342,23 @@ body {
   overflow-y: auto;
 }
 
+.group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.group-list .toggle-row {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--gridline);
+}
+
+.group-list .toggle-row:last-child {
+  border-bottom: none;
+}
+
 .event-item {
   display: flex;
   gap: 10px;

@@ -49,6 +49,25 @@ function isIndividualChat(chatId) {
   return typeof chatId === 'string' && (chatId.endsWith('@s.whatsapp.net') || chatId.endsWith('@lid'));
 }
 
+function isGroupChat(chatId) {
+  return typeof chatId === 'string' && chatId.endsWith('@g.us');
+}
+
+// Retorna [{ jid, subject }] dos grupos em que o número desta conexão
+// participa, pro painel admin montar a lista de "habilitar transcrição
+// neste grupo". Requer a conexão já pareada (sock.groupFetchAllParticipating
+// só funciona com a sessão aberta).
+async function listGroups(id) {
+  const record = connections.getConnection(id);
+  if (!record) throw new Error(`Conexão desconhecida: ${id}`);
+  if (!record.sock) throw new Error('Esta conexão ainda não está pareada com o WhatsApp.');
+
+  const groups = await record.sock.groupFetchAllParticipating();
+  return Object.values(groups)
+    .map((g) => ({ jid: g.id, subject: g.subject }))
+    .sort((a, b) => a.subject.localeCompare(b.subject, 'pt-BR'));
+}
+
 function formatConnectedNumber(sock) {
   const digits = jidDigits(sock?.user?.id);
   if (!digits) return null;
@@ -178,7 +197,13 @@ async function handleMessage(sock, msg, id) {
   if (!msg.message) return;
 
   const chatId = msg.key.remoteJid;
-  if (!isIndividualChat(chatId)) return;
+  const isGroup = isGroupChat(chatId);
+  if (!isIndividualChat(chatId) && !isGroup) return;
+
+  const current = settings.get(id);
+  // Grupo só é transcrito se tiver sido habilitado explicitamente pelo painel
+  // admin (settings.enabledGroups) — nenhum grupo é transcrito por padrão.
+  if (isGroup && !current.enabledGroups.includes(chatId)) return;
 
   const audioMessage = extractAudioMessage(msg);
   if (!audioMessage) return;
@@ -198,7 +223,6 @@ async function handleMessage(sock, msg, id) {
   const record = connections.getConnection(id);
   const { state } = record;
 
-  const current = settings.get(id);
   if (current.onlyTranscribeOwnAudios && !msg.key.fromMe) return;
 
   console.log(`[${record.label}] Áudio recebido em ${chatId}. Transcrevendo...`);
@@ -308,4 +332,4 @@ async function removeConnection(id) {
   connections.removeConnection(id);
 }
 
-module.exports = { startBot, resetSession, removeConnection };
+module.exports = { startBot, resetSession, removeConnection, listGroups };

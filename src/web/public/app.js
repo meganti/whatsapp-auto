@@ -20,6 +20,7 @@ const EVENT_LABELS = {
 let pollTimer = null;
 const renderedConnectionIds = new Set();
 let connectionLabels = {}; // id -> { label, phoneNumber } — pra render do breakdown de custo
+let connectionSettings = {}; // id -> settings (inclui enabledGroups) — atualizado a cada poll
 
 async function api(path, options = {}) {
   const res = await fetch(path, {
@@ -100,6 +101,26 @@ function renderEventList(container, events) {
     .join('');
 }
 
+function renderGroupList(container, groups, enabledGroups) {
+  if (!groups || groups.length === 0) {
+    container.innerHTML = '<p class="empty">Nenhum grupo encontrado nesse número.</p>';
+    return;
+  }
+
+  container.innerHTML = groups
+    .map((g) => {
+      const checked = enabledGroups.includes(g.jid) ? 'checked' : '';
+      return `<div class="field toggle-row" style="margin-bottom:0">
+        <span>${escapeHtml(g.subject)}</span>
+        <label class="switch">
+          <input type="checkbox" data-role="group-toggle" value="${escapeHtml(g.jid)}" ${checked} />
+          <span class="track"></span>
+        </label>
+      </div>`;
+    })
+    .join('');
+}
+
 function connectionCardHtml(conn) {
   const s = conn.settings;
   return `
@@ -154,6 +175,20 @@ function connectionCardHtml(conn) {
         <p class="msg" data-role="settings-msg" hidden></p>
       </form>
 
+      <hr />
+
+      <div class="groups-section">
+        <div class="field toggle-row" style="margin-bottom:8px">
+          <div>
+            <label style="margin-bottom:0">Grupos</label>
+            <div class="desc">Por padrão nenhum grupo é transcrito. Carregue a lista e marque só os grupos onde a Uhura deve transcrever áudios.</div>
+          </div>
+          <button type="button" class="btn conn-groups-load-btn">Carregar grupos</button>
+        </div>
+        <div class="group-list" data-role="group-list"></div>
+        <p class="msg" data-role="groups-msg" hidden></p>
+      </div>
+
       <div class="form-actions" style="margin-top:12px">
         <button type="button" class="btn conn-reset-btn">Resetar sessão</button>
         <button type="button" class="btn btn-danger conn-remove-btn">Remover número</button>
@@ -200,6 +235,7 @@ function renderConnections(list) {
   for (const conn of list) {
     seenIds.add(conn.id);
     connectionLabels[conn.id] = { label: conn.label, phoneNumber: conn.phoneNumber };
+    connectionSettings[conn.id] = conn.settings;
 
     let card = connectionsList.querySelector(`.connection-card[data-id="${conn.id}"]`);
     if (!card) {
@@ -383,6 +419,20 @@ connectionsList.addEventListener('click', async (e) => {
   const id = card.dataset.id;
   const msg = card.querySelector('[data-role="action-msg"]');
 
+  if (e.target.closest('.conn-groups-load-btn')) {
+    const groupsMsg = card.querySelector('[data-role="groups-msg"]');
+    const list = card.querySelector('[data-role="group-list"]');
+    showMsg(groupsMsg, '', '');
+    list.innerHTML = '<p class="empty">Carregando…</p>';
+    try {
+      const groups = await api(`/api/connections/${id}/groups`);
+      renderGroupList(list, groups, connectionSettings[id]?.enabledGroups || []);
+    } catch (err) {
+      list.innerHTML = '';
+      showMsg(groupsMsg, err.message, 'error');
+    }
+  }
+
   if (e.target.closest('.conn-reset-btn')) {
     if (!confirm('Tem certeza? Isso desconecta o WhatsApp e exige um novo pareamento.')) return;
     showMsg(msg, '', '');
@@ -402,6 +452,29 @@ connectionsList.addEventListener('click', async (e) => {
     } catch (err) {
       alert(err.message);
     }
+  }
+});
+
+connectionsList.addEventListener('change', async (e) => {
+  const toggle = e.target.closest('[data-role="group-toggle"]');
+  if (!toggle) return;
+
+  const card = e.target.closest('.connection-card');
+  const id = card.dataset.id;
+  const groupsMsg = card.querySelector('[data-role="groups-msg"]');
+  const checkedJids = [...card.querySelectorAll('[data-role="group-toggle"]:checked')].map((el) => el.value);
+
+  showMsg(groupsMsg, '', '');
+  try {
+    const updated = await api(`/api/connections/${id}/settings`, {
+      method: 'POST',
+      body: JSON.stringify({ enabledGroups: checkedJids }),
+    });
+    connectionSettings[id] = updated;
+    showMsg(groupsMsg, 'Grupos atualizados.', 'success');
+  } catch (err) {
+    toggle.checked = !toggle.checked;
+    showMsg(groupsMsg, err.message, 'error');
   }
 });
 

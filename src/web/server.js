@@ -101,6 +101,15 @@ function createServer() {
     bot.resetSession(req.params.id).catch((err) => console.error(`Erro ao resetar conexão ${req.params.id}:`, err));
   });
 
+  app.get('/api/connections/:id/groups', requireAuth, async (req, res) => {
+    try {
+      const groups = await bot.listGroups(req.params.id);
+      res.json(groups);
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
   app.post('/api/connections/:id/settings', requireAuth, (req, res) => {
     const record = connections.getConnection(req.params.id);
     if (!record) return res.status(404).json({ error: 'Conexão não encontrada.' });

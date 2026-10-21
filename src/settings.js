@@ -12,6 +12,9 @@ const DEFAULTS = {
     : 'whisper-1',
   transcriptionLanguage: process.env.TRANSCRIPTION_LANGUAGE || '',
   onlyTranscribeOwnAudios: process.env.ONLY_TRANSCRIBE_OWN_AUDIOS === 'true',
+  // Grupos (@g.us) em que a transcrição é permitida. Vazio por padrão —
+  // grupo nenhum é transcrito a menos que explicitamente habilitado aqui.
+  enabledGroups: [],
 };
 
 function readFile() {
@@ -71,6 +74,14 @@ function update(id, patch) {
 
   if (patch.onlyTranscribeOwnAudios !== undefined) {
     next.onlyTranscribeOwnAudios = Boolean(patch.onlyTranscribeOwnAudios);
+  }
+
+  if (patch.enabledGroups !== undefined) {
+    const groups = patch.enabledGroups;
+    if (!Array.isArray(groups) || !groups.every((g) => typeof g === 'string' && g.endsWith('@g.us'))) {
+      throw new Error('enabledGroups deve ser uma lista de JIDs de grupo (terminados em @g.us).');
+    }
+    next.enabledGroups = [...new Set(groups)];
   }
 
   store[id] = next;
